@@ -29,6 +29,8 @@ from cra_rag import (
 RAW_DIR = Path("corpus/raw")
 SECTIONS_FILE = Path("data/sections.jsonl")
 QUESTIONS_TARGET = 40
+MAX_TOKENS_HELP = "longest answer, in tokens (a longer limit is slower but cuts fewer answers)"
+RESULTS_HELP = "folder of the answers and verdicts: another one keeps a separate run"
 
 
 def _download(args: argparse.Namespace) -> int:
@@ -165,13 +167,15 @@ def _ask(args: argparse.Namespace) -> int:
     show = lambda piece: print(piece, end="", flush=True)  # noqa: E731
     try:
         if args.mode == "agent":
-            model = llm.connect(args.model, context_tokens=agent.CONTEXT_TOKENS)
+            model = llm.connect(
+                args.model, max_output_tokens=args.max_tokens, context_tokens=agent.CONTEXT_TOKENS
+            )
             print(f"Agent {args.model}: it searches the texts itself ({method} search)...\n")
             result = agent.run(
                 args.question, lang, searcher, model, method, on_token=show, on_step=_show_step
             )
         else:
-            model = llm.connect(args.model)
+            model = llm.connect(args.model, max_output_tokens=args.max_tokens)
             print(f"Searching with {method}, then writing the answer with {args.model}...\n")
             result = answer.answer(
                 args.question, lang, searcher, model, method, args.passages, on_token=show
@@ -216,9 +220,12 @@ def _eval_answers(args: argparse.Namespace) -> int:
     if searcher is None:
         return 1
     context = agent.CONTEXT_TOKENS if args.mode == "agent" else 8192
-    model = llm.connect(args.model, context_tokens=context)
-    path = answer_eval.results_path(answer_eval.RESULTS_DIR, args.model, args.mode)
-    print(f"{len(question_set)} questions, {args.mode} mode, {method} search, {args.model}.")
+    model = llm.connect(args.model, max_output_tokens=args.max_tokens, context_tokens=context)
+    path = answer_eval.results_path(args.results_dir, args.model, args.mode)
+    print(
+        f"{len(question_set)} questions, {args.mode} mode, {method} search, {args.model}, "
+        f"answers of {args.max_tokens} tokens at most, saved in {args.results_dir}."
+    )
     print("Answers already saved with the same settings are reused: interrupt any time.")
     try:
         records = answer_eval.run(
@@ -252,10 +259,13 @@ def _eval_answers(args: argparse.Namespace) -> int:
 
 
 def _saved_answers(
-    question_set: list[questions.Question], model: str, mode: str = "rag"
+    question_set: list[questions.Question],
+    model: str,
+    mode: str = "rag",
+    results_dir: Path = answer_eval.RESULTS_DIR,
 ) -> tuple[Path, list[dict]]:
     """The answers saved by eval-answers for this model and mode (empty if there are none)."""
-    path = answer_eval.results_path(answer_eval.RESULTS_DIR, model, mode)
+    path = answer_eval.results_path(results_dir, model, mode)
     if not path.exists():
         run = "uv run cra-rag eval-answers" + ("" if mode == "rag" else f" --mode {mode}")
         print(f"Error: no answers in {path}. Run: {run}", file=sys.stderr)
@@ -267,7 +277,7 @@ def _saved_answers(
 
 def _judge(args: argparse.Namespace) -> int:
     question_set = questions.load(args.file)
-    path, records = _saved_answers(question_set, args.answers_model, args.mode)
+    path, records = _saved_answers(question_set, args.answers_model, args.mode, args.results_dir)
     if not records:
         return 1
     # A verdict needs about 1,000 tokens of context: a smaller window saves memory.
@@ -500,6 +510,7 @@ def main(argv: list[str] | None = None) -> int:
     cmd.add_argument("--method", choices=["auto", *retriever.METHODS], default="auto")
     cmd.add_argument("--passages", type=int, default=8, help="passages given to the model")
     cmd.add_argument("--model", default=llm.CHAT_MODEL)
+    cmd.add_argument("--max-tokens", type=int, default=llm.MAX_OUTPUT_TOKENS, help=MAX_TOKENS_HELP)
     cmd.add_argument("--raw", type=Path, default=RAW_DIR)
     cmd.set_defaults(handler=_ask)
 
@@ -511,6 +522,8 @@ def main(argv: list[str] | None = None) -> int:
     cmd.add_argument("--method", choices=["auto", *retriever.METHODS], default="auto")
     cmd.add_argument("--passages", type=int, default=8)
     cmd.add_argument("--model", default=llm.CHAT_MODEL)
+    cmd.add_argument("--max-tokens", type=int, default=llm.MAX_OUTPUT_TOKENS, help=MAX_TOKENS_HELP)
+    cmd.add_argument("--results-dir", type=Path, default=answer_eval.RESULTS_DIR, help=RESULTS_HELP)
     cmd.add_argument("--file", type=Path, default=questions.QUESTIONS_FILE)
     cmd.add_argument("--raw", type=Path, default=RAW_DIR)
     cmd.set_defaults(handler=_eval_answers)
@@ -519,6 +532,7 @@ def main(argv: list[str] | None = None) -> int:
     cmd.add_argument("--judge-model", default=judge.JUDGE_MODEL)
     cmd.add_argument("--answers-model", default=llm.CHAT_MODEL)
     cmd.add_argument("--mode", choices=answer_eval.MODES, default="rag", help="whose answers")
+    cmd.add_argument("--results-dir", type=Path, default=answer_eval.RESULTS_DIR, help=RESULTS_HELP)
     cmd.add_argument("--file", type=Path, default=questions.QUESTIONS_FILE)
     cmd.set_defaults(handler=_judge)
 

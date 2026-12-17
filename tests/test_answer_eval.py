@@ -142,6 +142,26 @@ def test_the_rag_fingerprint_is_the_one_of_step_5():
     assert answer_eval.settings_fingerprint("m", "hybrid", 8, mode="agent") != expected
 
 
+def test_the_answer_length_counts_only_when_it_is_not_the_default():
+    # Every answer saved before the length could be changed was written with the default.
+    default = answer_eval.settings_fingerprint("m", "hybrid", 8)
+    assert answer_eval.settings_fingerprint("m", "hybrid", 8, max_tokens=300) == default
+    assert answer_eval.settings_fingerprint("m", "hybrid", 8, max_tokens=500) != default
+
+
+def test_longer_answers_are_a_new_run(tmp_path, bm25_only):
+    path = tmp_path / "answers.jsonl"
+    answer_eval.run([question()], bm25_only, FakeLLM("A [cra:art_14]."), "bm25", 4, path)
+    longer = FakeLLM("B [cra:art_14].")
+    longer.max_output_tokens = 500  # read from the model, as llm.connect() sets it
+    records = answer_eval.run([question()], bm25_only, longer, "bm25", 4, path)
+    assert longer.calls == 1
+    assert records[0]["max_tokens"] == 500
+    assert records[0]["settings"] == answer_eval.settings_fingerprint(
+        "fake-model", "bm25", 4, max_tokens=500
+    )
+
+
 class ScriptedAgent:
     model = "scripted"
 

@@ -14,6 +14,11 @@ name: Evaluate
 #
 # Mode "rag": one search, then the answer. Mode "agent": the model searches the texts
 # itself with tools (agent.py), so it calls the model several times per question.
+#
+# To compare models: choose the model and the answer length, and tick "new run". The
+# saved answers are then left alone, and this run's answers and verdicts go to their
+# own folder, eval/results/runs/<mode>-<model>-<length>tok-run<number>/. Two runs of
+# the same settings do not give the same answers, so each setting needs several runs.
 
 on:
   workflow_dispatch:
@@ -23,13 +28,32 @@ on:
         type: choice
         options: [rag, agent]
         default: rag
+      model:
+        description: Model that writes the answers
+        type: choice
+        options: [ministral-3:3b, ministral-3:8b]
+        default: ministral-3:3b
+      max_tokens:
+        description: Longest answer, in tokens (the saved answers use 300)
+        type: choice
+        options: ["300", "500"]
+        default: "300"
+      new_run:
+        description: New run (ignore the saved answers, keep this run in its own folder)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 env:
   OLLAMA_VERSION: "0.40.13" # same version as compose.yaml
+  JUDGE_MODEL: ministral-3:8b
+  # The inputs reach the scripts as environment variables, never pasted into them.
   MODE: ${{ inputs.mode }}
+  MODEL: ${{ inputs.model }}
+  MAX_TOKENS: ${{ inputs.max_tokens }}
+  NEW_RUN: ${{ inputs.new_run }}
 
 defaults:
   run:
@@ -39,7 +63,7 @@ jobs:
   evaluate:
     name: Search, answers and judge
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 355 # GitHub stops a job at 6 hours; the 8b model writes slowly
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
@@ -84,8 +108,17 @@ jobs:
       - name: Download the models
         run: |
           ollama pull bge-m3          # embeddings (search)
-          ollama pull ministral-3:3b  # answers
-          ollama pull ministral-3:8b  # judge
+          ollama pull "$MODEL"        # answers
+          ollama pull "$JUDGE_MODEL"  # judge (nothing to download when it is the same)
+
+      - name: Choose the results folder
+        run: |
+          dir=eval/results
+          if [ "$NEW_RUN" = true ]; then
+            dir="eval/results/runs/${MODE}-${MODEL//[^A-Za-z0-9._-]/_}-${MAX_TOKENS}tok-run${GITHUB_RUN_NUMBER}"
+          fi
+          echo "RESULTS_DIR=$dir" >> "$GITHUB_ENV"
+          echo "Results in $dir"
 
       - name: Restore the embeddings of earlier runs
         id: embeddings
@@ -119,9 +152,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit $status
 
-      - name: Answer the 40 questions (reuses the committed answers)
-        timeout-minutes: 180
-        run: uv run cra-rag eval-answers --mode "$MODE"
+      - name: Answer the 40 questions (reuses the committed answers, unless a new run)
+        timeout-minutes: 220
+        run: >
+          uv run cra-rag eval-answers --mode "$MODE" --model "$MODEL"
+          --max-tokens "$MAX_TOKENS" --results-dir "$RESULTS_DIR"
 
       - name: Judge the answers
         timeout-minutes: 120
@@ -131,14 +166,22 @@ jobs:
             echo "[monitor] memory $(free -m | awk '/Mem:/ {print $3 "/" $2}') MB, load $(cut -d' ' -f1 /proc/loadavg)"
           done) &
           trap 'kill $!' EXIT
-          uv run cra-rag judge --mode "$MODE"
+          uv run cra-rag judge --mode "$MODE" --answers-model "$MODEL" \
+            --judge-model "$JUDGE_MODEL" --results-dir "$RESULTS_DIR"
 
       - name: Write the scores on the run page
         run: |
-          report=eval/results/answers-ministral-3_3b.md
-          if [ "$MODE" = agent ]; then report=eval/results/answers-agent-ministral-3_3b.md; fi
+          prefix=answers
+          if [ "$MODE" = agent ]; then prefix=answers-agent; fi
+          report="$RESULTS_DIR/$prefix-${MODEL//[^A-Za-z0-9._-]/_}.md"
           {
-            echo "## Answers of ministral-3:3b ($MODE mode), judged by ministral-3:8b"
+            echo "## Answers of $MODEL ($MODE mode, $MAX_TOKENS tokens at most), judged by $JUDGE_MODEL"
+            echo
+            echo "Results folder: \`$RESULTS_DIR\`"
+            if [ "$MODEL" = "$JUDGE_MODEL" ]; then
+              echo
+              echo "**The judge is the model that wrote the answers: its verdicts may favour them.**"
+            fi
             echo
             sed -n '/^Verdicts of/,/^Median/p' "$report"
           } >> "$GITHUB_STEP_SUMMARY"
