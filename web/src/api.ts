@@ -1,4 +1,13 @@
-// Les mêmes formes que les classes Section et AskResponse dans api.py
+// Les mêmes formes que les classes Health, Section et AskResponse dans api.py
+export type Health = {
+  status: string
+  version: string
+  sections: number
+  methods: string[]
+  chat_model: string
+  ollama: string
+}
+
 export type Section = {
   id: string
   name: string
@@ -17,6 +26,12 @@ export type AskResponse = {
   sources: Section[]
   timings: { output_tokens: number; output_seconds: number }
   route: string
+}
+
+export async function getHealth(): Promise<Health> {
+  const response = await fetch('/api/health')
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  return response.json()
 }
 
 export async function ask(question: string): Promise<AskResponse> {
