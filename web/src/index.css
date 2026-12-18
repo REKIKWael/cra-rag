@@ -148,3 +148,28 @@ h1 {
   color: var(--muted);
   border-top: 1px solid var(--border);
 }
+
+.feedback {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.feedback button {
+  padding: 0.3rem 0.9rem;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.feedback button.chosen {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}

@@ -32,3 +32,37 @@ export async function ask(question: string): Promise<AskResponse> {
   }
   return response.json()
 }
+
+export type Feedback = '' | 'good' | 'bad'
+
+const JSON_HEADERS = { 'Content-Type': 'application/json' }
+
+// Enregistre l'échange dans Django et renvoie son numéro
+export async function saveExchange(result: AskResponse): Promise<number> {
+  const response = await fetch('/backoffice/api/exchanges/', {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({
+      question: result.question,
+      answer: result.answer,
+      lang: result.lang,
+      method: result.method,
+      chat_model: result.model,
+      refusal: result.refusal,
+      citations: result.citations.map((section) => section.id),
+      seconds: result.timings.output_seconds,
+    }),
+  })
+  if (!response.ok) throw new Error(`Historique : HTTP ${response.status}`)
+  const saved = await response.json()
+  return saved.id
+}
+
+export async function sendFeedback(id: number, feedback: Feedback): Promise<void> {
+  const response = await fetch(`/backoffice/api/exchanges/${id}/`, {
+    method: 'PATCH',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ feedback }),
+  })
+  if (!response.ok) throw new Error(`Avis : HTTP ${response.status}`)
+}

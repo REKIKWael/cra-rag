@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ask, type AskResponse, type Section } from './api'
+import { ask, saveExchange, sendFeedback, type AskResponse, type Feedback, type Section } from './api'
 
 // Découpe la réponse pour afficher [cra:art_14, ...] comme une étiquette
 function AnswerText({ text }: { text: string }) {
@@ -42,17 +42,36 @@ function App() {
   const [result, setResult] = useState<AskResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [exchangeId, setExchangeId] = useState<number | null>(null)
+  const [feedback, setFeedback] = useState<Feedback>('')
 
-  async function send() {
+    async function send() {
     setLoading(true)
     setError('')
     setResult(null)
+    setExchangeId(null)
+    setFeedback('')
     try {
-      setResult(await ask(question))
+      const answer = await ask(question)
+      setResult(answer)
+      // La réponse s'affiche même si l'historique est indisponible
+      saveExchange(answer)
+        .then(setExchangeId)
+        .catch(() => setExchangeId(null))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function rate(value: Feedback) {
+    if (exchangeId === null) return
+    try {
+      await sendFeedback(exchangeId, value)
+      setFeedback(value)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
     }
   }
 
@@ -93,6 +112,25 @@ function App() {
           )}
           <SectionList title="Articles cités" sections={result.citations} />
           <SectionList title="Sources données au modèle" sections={result.sources} />
+		  {exchangeId !== null && (
+            <div className="feedback">
+              <span>Cette réponse est-elle bonne ?</span>
+              <button
+                type="button"
+                className={feedback === 'good' ? 'chosen' : ''}
+                onClick={() => void rate('good')}
+              >
+                Oui
+              </button>
+              <button
+                type="button"
+                className={feedback === 'bad' ? 'chosen' : ''}
+                onClick={() => void rate('bad')}
+              >
+                Non
+              </button>
+            </div>
+          )}
           <p className="meta">
             {result.model} · recherche {result.method} · {result.timings.output_seconds.toFixed(0)} s
           </p>

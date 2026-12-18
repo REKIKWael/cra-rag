@@ -14,6 +14,12 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ''),
       },
+	  // /backoffice/api/exchanges/ devient http://localhost:8001/api/exchanges/
+      '/backoffice': {
+        target: 'http://localhost:8001',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/backoffice/, ''),
+      },
     },
   },
 })
