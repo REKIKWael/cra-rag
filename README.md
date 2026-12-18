@@ -75,7 +75,7 @@ covers products placed on the market "before 11 December 2027" in English, but
 - [x] 9. Security checks in CI: Semgrep (SAST), pip-audit and Trivy (SCA), actions pinned by commit SHA,
   Dependabot (see [Security checks](#security-checks-in-ci))
 - [ ] 10. The usual LLMOps tool chain around it (see [Integrations](#integrations)): LiteLLM gateway (done),
-  [model comparison](#model-comparison) (in progress), OpenAI-compatible endpoint, Open WebUI, n8n, vLLM
+  [model comparison](#model-comparison) (done: the 3b model stays), OpenAI-compatible endpoint, Open WebUI, n8n, vLLM
 
 ## Usage
 
@@ -309,6 +309,8 @@ What this shows:
   judge counted 8 correct answers, then 14. From one machine to another the
   floating-point computations differ slightly, one different word changes the
   rest of the answer. A gap of a few answers between two single runs is noise.
+  The RAG pipeline, run twice for the [model comparison](#model-comparison),
+  gave the same answers both times: why the agent varies is not established.
 - **Reading the answers of v1 showed its faults.** It searched with its own
   shorter queries, added "CRA RED" to them, which pulled the search off target,
   never read a whole section, and after refusing an out-of-scope question still
@@ -327,24 +329,50 @@ the agent.
 
 ## Model comparison
 
-Is a larger model worth its cost? Protocol, in progress:
+Is a larger model worth its cost? `ministral-3:3b`, the default, against
+`ministral-3:8b`, with the same prompt and the same search (hybrid, 8 passages),
+answers of up to 500 tokens, two runs each on GitHub runners (Evaluate workflow,
+"new run" ticked; every run is kept in [`eval/results/runs/`](eval/results/runs/)):
 
-- **Candidates:** `ministral-3:3b`, the default, and `ministral-3:8b`, with the same
-  prompt and the same search (hybrid, 8 passages).
-- **Answers of up to 500 tokens for both.** At 300, 5 of the 40 answers of the 3b
-  model were cut mid-sentence (q015 among them). The limit is part of the settings
-  fingerprint, so changing it never mixes old and new answers.
-- **Two new runs per model**, from the Evaluate workflow with "new run" ticked. Each
-  run keeps its answers and verdicts in its own folder under
-  [`eval/results/runs/`](eval/results/runs/), and the committed answers that the
-  review covers stay as they are. Two runs of the same code differ (see
-  [Agent mode](#agent-mode)), so the models are compared on mean and spread.
-- **Measured twice:** by the checks that need no judge (expected section cited, key
-  figures, refusals) and by the judge. The judge is `ministral-3:8b`, one of the two
-  candidates, and a judge may favour answers written like its own: the judge-free
-  checks carry the weight, and a judge from another model family is the next step.
-- **Time is part of the result:** on a laptop CPU the 8b model is several times
-  slower than the 3b one.
+| | `ministral-3:3b` | `ministral-3:8b` |
+|---|---|---|
+| Judge: correct | 15 | 15 |
+| Judge: partial | 11 | 15 |
+| Judge: incorrect | 14 | 10 |
+| Cites an expected section (36) | 31 | **33** |
+| Cites only the sources it was given (40) | 37 | **39** |
+| Answers, no false refusal (36) | 35 | **36** |
+| Repeats the key figures of the reference answer (8) | 3 | 3 |
+| Says when the texts do not answer (4 out-of-scope) | **4** | 2 |
+| Answers cut at the length limit | 0 | 0 |
+| Median time per answer | **38 to 61 s** | 222 to 227 s |
+
+What this shows:
+
+- **The 8b model is not worth four to six times the time.** As many answers are
+  judged correct. It turns a few wrong answers into partial ones and cites its
+  sources slightly better, but 15 of the 40 verdicts change between the two
+  models, 9 for the better and 6 for the worse: it errs elsewhere, not less.
+- **It declines less well.** Asked about the United Kingdom (q039) and about the
+  French body that receives the notifications (q040), it answers instead of
+  saying that the texts do not cover the question, and cites the CRA for it. For
+  a compliance assistant, an answer that looks sourced but is not is the worst
+  fault.
+- **The judge is the 8b model itself** and may favour answers written like its
+  own. Even so, it does not rank the 8b model higher.
+- **500 tokens is enough:** no answer is cut, against 5 of the 40 at 300.
+- **Two runs of the same settings gave the same answers, word for word:** 40 of
+  40, with the same 40 verdicts, although the two 3b runs did not run at the same
+  speed. Agent v1 did vary between its two runs (see [Agent mode](#agent-mode)).
+  Repeating a run therefore does not measure the noise; changing the seed would.
+- **These 3b scores are not comparable with the 17 correct answers of the RAG
+  pipeline in [Agent mode](#agent-mode):** those come from a laptop with answers
+  of up to 300 tokens, these from GitHub runners with 500. Two things changed at
+  once.
+
+`ministral-3:3b` therefore stays the default. Next: runs with several seeds, a
+judge from another model family, and a scope check before any answer, where the
+8b model failed.
 
 ## Security checks in CI
 
