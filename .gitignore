@@ -20,3 +20,11 @@ data/
 .idea/
 .DS_Store
 Thumbs.db
+
+
+# Back-office (Django): local database and secret key
+backoffice/db.sqlite3
+backoffice/.secret_key
+
+# Web interface (React)
+node_modules/

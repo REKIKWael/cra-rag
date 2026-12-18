@@ -6,6 +6,13 @@
 
 FROM python:3.12-slim
 
+
+# Debian security fixes released after the base image was built: without them,
+# Trivy finds fixed vulnerabilities in libc, OpenSSL and others.
+RUN apt-get update \
+    && apt-get upgrade --yes \
+    && rm -rf /var/lib/apt/lists/*
+
 # uv, from its official image, pinned to a version
 COPY --from=ghcr.io/astral-sh/uv:0.13.4 /uv /uvx /bin/
 
