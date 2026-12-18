@@ -25,6 +25,7 @@ import httpx
 from cra_rag.embed import OLLAMA_URL
 
 CHAT_MODEL = "ministral-3:3b"  # Mistral AI, Apache 2.0, 3 GB: runs on a laptop CPU
+MAX_OUTPUT_TOKENS = 300  # longest answer, in tokens; the saved answers were written with it
 
 
 @dataclass(frozen=True)
@@ -77,10 +78,11 @@ class OllamaLLM:
         model: str = CHAT_MODEL,
         url: str = OLLAMA_URL,
         client: httpx.Client | None = None,
-        max_output_tokens: int = 300,
+        max_output_tokens: int = MAX_OUTPUT_TOKENS,
         context_tokens: int = 8192,
     ):
         self.model = model
+        self.max_output_tokens = max_output_tokens
         self.url = url.rstrip("/")
         self.client = client or httpx.Client(timeout=900.0, trust_env=False)
         self.options = {
@@ -199,7 +201,7 @@ class OpenAICompatibleLLM:
         base_url: str,
         api_key: str = "",
         client: httpx.Client | None = None,
-        max_output_tokens: int = 300,
+        max_output_tokens: int = MAX_OUTPUT_TOKENS,
     ):
         self.model = model
         self.base_url = base_url.rstrip("/")
@@ -361,7 +363,7 @@ def to_openai_messages(messages: list[dict]) -> list[dict]:
 def connect(
     model: str,
     ollama_url: str = OLLAMA_URL,
-    max_output_tokens: int = 300,
+    max_output_tokens: int = MAX_OUTPUT_TOKENS,
     context_tokens: int = 8192,
 ) -> "OllamaLLM | OpenAICompatibleLLM":
     """The chat model to use: Ollama by default, or any OpenAI-compatible server

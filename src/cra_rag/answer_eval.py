@@ -19,7 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from cra_rag import agent, answer
-from cra_rag.llm import LLM
+from cra_rag.llm import LLM, MAX_OUTPUT_TOKENS
 from cra_rag.questions import Question
 from cra_rag.retriever import Retriever
 
@@ -41,9 +41,13 @@ REFERENCE = re.compile(
 MODES = ("rag", "agent")
 
 
-def settings_fingerprint(model: str, method: str, passages: int, mode: str = "rag") -> str:
+def settings_fingerprint(
+    model: str, method: str, passages: int, mode: str = "rag", max_tokens: int = MAX_OUTPUT_TOKENS
+) -> str:
     """What the answers depend on. The RAG one is unchanged since step 5, so the
-    saved RAG answers stay valid; the agent's covers its prompt, tools and limits."""
+    saved RAG answers stay valid; the agent's covers its prompt, tools and limits.
+    The answer length counts only when it is not the default: every answer saved
+    before it could be changed was written with the default, under the same fingerprint."""
     if mode == "rag":
         settings = [model, method, passages, answer.PROMPT_VERSION, answer.SYSTEM_PROMPT]
     else:
@@ -58,6 +62,8 @@ def settings_fingerprint(model: str, method: str, passages: int, mode: str = "ra
             agent.SEARCH_PASSAGES,
             agent.SECTION_CHARS,
         ]
+    if max_tokens != MAX_OUTPUT_TOKENS:
+        settings.append(["max_tokens", max_tokens])
     text = json.dumps(settings, ensure_ascii=True)
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
@@ -127,7 +133,8 @@ def run(
 
     mode "rag": one search, then the answer (answer.py); "agent": the model searches
     with tools (agent.py), and the record also keeps the tools it ran."""
-    fingerprint = settings_fingerprint(llm.model, method, passages, mode)
+    max_tokens = getattr(llm, "max_output_tokens", MAX_OUTPUT_TOKENS)
+    fingerprint = settings_fingerprint(llm.model, method, passages, mode, max_tokens)
     saved = {(r["id"], r["question"]): r for r in _load(path) if r["settings"] == fingerprint}
     path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -147,6 +154,7 @@ def run(
                 "settings": fingerprint,
                 "model": llm.model,
                 "method": method,
+                "max_tokens": max_tokens,
                 "answer": result.text,
                 "citations": list(result.citations),
                 "unsupported_citations": list(result.unsupported_citations),

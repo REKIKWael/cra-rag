@@ -75,7 +75,7 @@ covers products placed on the market "before 11 December 2027" in English, but
 - [x] 9. Security checks in CI: Semgrep (SAST), pip-audit and Trivy (SCA), actions pinned by commit SHA,
   Dependabot (see [Security checks](#security-checks-in-ci))
 - [ ] 10. The usual LLMOps tool chain around it (see [Integrations](#integrations)): LiteLLM gateway (done),
-  OpenAI-compatible endpoint, Open WebUI, n8n, vLLM
+  [model comparison](#model-comparison) (in progress), OpenAI-compatible endpoint, Open WebUI, n8n, vLLM
 
 ## Usage
 
@@ -95,6 +95,8 @@ uv run cra-rag ask --mode agent "..."   # the model searches the texts itself, w
 uv run cra-rag eval-answers             # answer the 40 questions, check them (resumable)
 uv run cra-rag judge                    # judge the answers with ministral-3:8b (resumable)
 uv run cra-rag eval-answers --mode agent # the same for the agent (then judge --mode agent)
+uv run cra-rag eval-answers --model ministral-3:8b --max-tokens 500 --results-dir eval/results/runs/try
+                                        # another model and answer length, in a folder of its own
 uv run cra-rag agreement                # compare the judge with eval/expert_review.toml
 uv run cra-rag download                 # refresh the texts from the EU Publications Office
 ```
@@ -322,6 +324,27 @@ The RAG pipeline therefore stays the default. Next: several runs per
 configuration, compared on their mean and spread, a scope check that refuses
 other laws, countries and standards before any answer, and a larger model for
 the agent.
+
+## Model comparison
+
+Is a larger model worth its cost? Protocol, in progress:
+
+- **Candidates:** `ministral-3:3b`, the default, and `ministral-3:8b`, with the same
+  prompt and the same search (hybrid, 8 passages).
+- **Answers of up to 500 tokens for both.** At 300, 5 of the 40 answers of the 3b
+  model were cut mid-sentence (q015 among them). The limit is part of the settings
+  fingerprint, so changing it never mixes old and new answers.
+- **Two new runs per model**, from the Evaluate workflow with "new run" ticked. Each
+  run keeps its answers and verdicts in its own folder under
+  [`eval/results/runs/`](eval/results/runs/), and the committed answers that the
+  review covers stay as they are. Two runs of the same code differ (see
+  [Agent mode](#agent-mode)), so the models are compared on mean and spread.
+- **Measured twice:** by the checks that need no judge (expected section cited, key
+  figures, refusals) and by the judge. The judge is `ministral-3:8b`, one of the two
+  candidates, and a judge may favour answers written like its own: the judge-free
+  checks carry the weight, and a judge from another model family is the next step.
+- **Time is part of the result:** on a laptop CPU the 8b model is several times
+  slower than the 3b one.
 
 ## Security checks in CI
 
